@@ -118,9 +118,9 @@ label{display:block;font-size:.85rem;color:var(--muted);margin:10px 0 3px}
   </div>
   <div class="card">
     <h2>Acesso ao texto</h2>
-    <p class="muted">Endereço do seu proxy (Cloudflare Worker). Deixe em branco para tentar sem ele.</p>
+    <p class="muted">O endereço do proxy já vem preenchido. Só mude se trocar o Worker no Cloudflare.</p>
     <label for="proxy">Endereço do proxy</label>
-    <input id="proxy" placeholder="https://livro-urantia.SEU-USUARIO.workers.dev">
+    <input id="proxy">
     <div class="row"><button id="btnProxy" class="sec">Salvar proxy</button></div>
   </div>
   <div class="card">
@@ -169,13 +169,14 @@ label{display:block;font-size:.85rem;color:var(--muted);margin:10px 0 3px}
 const $=s=>document.querySelector(s);
 const K={pos:"urantia.pos",notes:"urantia.notes",tpl:"urantia.tpl",set:"urantia.settings",cache:"urantia.cache2",proxy:"urantia.proxy"};
 const DEF_TPL="https://multilanguagebook.urantia.org/Por/Eng/papers/{n}";
+const DEF_PROXY="https://livro-urantia.ybourne40.workers.dev";
 const store={
   get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},
   set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}
 };
 let S=Object.assign({theme:"auto",font:19,rate:1,voice:"",autoNext:true,wake:true},store.get(K.set,{}));
 let tpl=store.get(K.tpl,DEF_TPL);
-let proxy=store.get(K.proxy,"");
+let proxy=store.get(K.proxy,"")||DEF_PROXY;
 if(!tpl||tpl.indexOf("{n}")<0)tpl=DEF_TPL;
 let pos=store.get(K.pos,null);
 let notes=store.get(K.notes,[]);
@@ -259,7 +260,7 @@ function showError(n,e){
   const p=document.createElement("div");
   p.textContent="Não foi possível carregar o texto de "+fmtDoc(n)+".";
   const q=document.createElement("div");q.className="muted";
-  q.textContent="Detalhe: "+(e&&e.message?e.message:e)+(proxy?"":" — O site bloqueia o acesso direto do app. Configure o proxy em Ajustes > Acesso ao texto.");
+  q.textContent="Detalhe: "+(e&&e.message?e.message:e)+". Verifique a internet ou o Worker no Cloudflare.";
   const row=document.createElement("div");row.className="row";
   const b=document.createElement("button");b.textContent="Tentar de novo";b.onclick=()=>loadDoc(n);
   const a=document.createElement("a");a.textContent="Abrir no site";a.target="_blank";a.rel="noopener";a.href=tpl.replace("{n}",n);
@@ -515,7 +516,7 @@ $("#proxy").value=proxy;
 $("#btnProxy").onclick=()=>{
   let v=$("#proxy").value.trim().replace(/\/+$/,"");
   if(v&&!/^https:\/\//.test(v)){alert("O endereço precisa começar com https://");return}
-  proxy=v;store.set(K.proxy,v);toast(v?"Proxy salvo":"Proxy removido");
+  proxy=v||DEF_PROXY;$("#proxy").value=proxy;store.set(K.proxy,v);toast("Proxy salvo");
 };
 $("#btnTpl").onclick=()=>{
   const v=$("#tpl").value.trim();
