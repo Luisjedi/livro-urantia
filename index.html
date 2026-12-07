@@ -1,1 +1,178 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leitor do Livro de Urântia</title>
+<style>
+:root{--bg:#eef1f4;--card:#fff;--ink:#14213d;--muted:#5b667a;--acc:#2a6f97;--line:#d5dbe3;--danger:#a63d40}
+@media (prefers-color-scheme:dark){:root{--bg:#10151f;--card:#18202e;--ink:#e6ebf3;--muted:#98a4b8;--acc:#6bb0d6;--line:#2a3547;--danger:#e07a7d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Georgia,"Times New Roman",serif}
+main{max-width:720px;margin:0 auto;padding:16px 14px 60px}
+h1{font-size:1.5rem;margin:8px 0 14px}
+h2{font-size:1.05rem;margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+label{display:block;font-size:.85rem;color:var(--muted);margin:8px 0 3px}
+select,input,textarea{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+textarea{min-height:90px;resize:vertical}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.row>*{flex:1}
+button{padding:10px 12px;border:1px solid var(--acc);background:var(--acc);color:#fff;border-radius:8px;font:inherit;cursor:pointer;min-width:120px}
+button.sec{background:transparent;color:var(--acc)}
+button.del{background:transparent;color:var(--danger);border-color:var(--danger);min-width:0;flex:none;padding:4px 10px;font-size:.85rem}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+.resume{border-left:4px solid var(--acc)}
+.resume b{font-size:1.15rem}
+.muted{color:var(--muted);font-size:.9rem}
+.note{border-top:1px solid var(--line);padding:10px 0}
+.note:first-child{border-top:0}
+.note .ref{font-weight:bold;color:var(--acc)}
+.note p{margin:4px 0;white-space:pre-wrap}
+.note .acts{display:flex;gap:8px;align-items:center;margin-top:4px}
+iframe{width:100%;height:70vh;border:1px solid var(--line);border-radius:8px;margin-top:10px;background:#fff}
+details summary{cursor:pointer;color:var(--acc)}
+a{color:var(--acc)}
+</style>
+</head>
+<body>
+<main>
+<h1>Livro de Urântia</h1>
 
+<section class="card resume" id="resume">
+  <h2>Onde você parou</h2>
+  <div id="resumeInfo" class="muted">Nenhuma leitura salva ainda.</div>
+  <div class="row"><button id="btnContinue" class="sec" hidden>Continuar leitura</button></div>
+</section>
+
+<section class="card">
+  <h2>Leitura</h2>
+  <label for="paper">Documento</label>
+  <select id="paper"></select>
+  <label for="ref">Seção e parágrafo (ex.: 1:2.3)</label>
+  <input id="ref" placeholder="Opcional" inputmode="text">
+  <div class="row">
+    <button id="btnOpen">Abrir em nova aba</button>
+    <button id="btnEmbed" class="sec">Ler aqui</button>
+  </div>
+  <div class="row"><button id="btnSave">Salvar onde parei</button></div>
+  <div id="embedBox"></div>
+  <p class="muted" id="embedNote" hidden>Se a página não aparecer aqui, o site bloqueou a exibição dentro de outro app. Use "Abrir em nova aba".</p>
+  <details style="margin-top:10px">
+    <summary>Endereço do livro</summary>
+    <label for="tpl">Use {n} no lugar do número do documento</label>
+    <input id="tpl">
+    <div class="row"><button id="btnTpl" class="sec">Salvar endereço</button></div>
+  </details>
+</section>
+
+<section class="card">
+  <h2>Notas</h2>
+  <label for="noteRef">Referência</label>
+  <input id="noteRef" placeholder="Ex.: 1:2.3">
+  <label for="noteText">Anotação</label>
+  <textarea id="noteText" placeholder="Escreva sua nota"></textarea>
+  <div class="row">
+    <button id="btnNote">Salvar nota</button>
+    <button id="btnCancel" class="sec" hidden>Cancelar edição</button>
+  </div>
+  <label for="search" style="margin-top:16px">Buscar nas notas</label>
+  <input id="search" placeholder="Palavra ou referência">
+  <div id="notes"></div>
+  <div class="row">
+    <button id="btnExport" class="sec">Exportar backup</button>
+    <button id="btnImport" class="sec">Importar backup</button>
+  </div>
+  <input type="file" id="file" accept="application/json" hidden>
+</section>
+</main>
+
+<script>
+const DEFAULT_TPL="https://multilanguagebook.urantia.org/Por/Eng/papers/{n}";
+const $=id=>document.getElementById(id);
+const store={
+  get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){alert("Não foi possível salvar neste navegador.")}}
+};
+let state={pos:store.get("urantia.pos",null),notes:store.get("urantia.notes",[]),tpl:store.get("urantia.tpl",DEFAULT_TPL)};
+let editingId=null;
+
+// Documentos 0 (Prefácio) a 196
+const sel=$("paper");
+for(let i=0;i<=196;i++){const o=document.createElement("option");o.value=i;o.textContent=i===0?"Prefácio":"Documento "+i;sel.appendChild(o)}
+
+const url=n=>state.tpl.replace("{n}",n);
+const fmtDoc=n=>n==0?"Prefácio":"Documento "+n;
+const fmtDate=t=>new Date(t).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
+
+function renderResume(){
+  const p=state.pos;
+  if(!p){$("resumeInfo").textContent="Nenhuma leitura salva ainda.";$("btnContinue").hidden=true;return}
+  $("resumeInfo").innerHTML="<b>"+fmtDoc(p.paper)+"</b>"+(p.ref?" — "+esc(p.ref):"")+"<br>Salvo em "+fmtDate(p.at);
+  $("btnContinue").hidden=false;
+}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+
+function savePos(){
+  state.pos={paper:+sel.value,ref:$("ref").value.trim(),at:Date.now()};
+  store.set("urantia.pos",state.pos);renderResume();
+  if(!$("noteRef").value)$("noteRef").value=$("ref").value.trim()||fmtDoc(sel.value);
+}
+function openTab(){window.open(url(sel.value),"_blank","noopener")}
+
+function renderNotes(){
+  const q=$("search").value.trim().toLowerCase();
+  const list=state.notes.filter(n=>!q||(n.ref+" "+n.text).toLowerCase().includes(q)).sort((a,b)=>b.at-a.at);
+  const box=$("notes");box.innerHTML="";
+  if(!list.length){box.innerHTML='<p class="muted">'+(state.notes.length?"Nenhuma nota encontrada.":"Nenhuma nota ainda. Escreva a primeira acima.")+"</p>";return}
+  list.forEach(n=>{
+    const d=document.createElement("div");d.className="note";
+    d.innerHTML='<span class="ref">'+esc(n.ref||"Sem referência")+'</span> <span class="muted">'+fmtDate(n.at)+'</span><p>'+esc(n.text)+'</p><div class="acts"><button class="sec" style="min-width:0;padding:4px 10px;font-size:.85rem">Editar</button><button class="del">Excluir</button></div>';
+    const [be,bd]=d.querySelectorAll("button");
+    be.onclick=()=>{editingId=n.id;$("noteRef").value=n.ref;$("noteText").value=n.text;$("btnNote").textContent="Atualizar nota";$("btnCancel").hidden=false;$("noteText").focus();window.scrollTo({top:$("noteText").offsetTop-80,behavior:"smooth"})};
+    bd.onclick=()=>{if(confirm("Excluir esta nota?")){state.notes=state.notes.filter(x=>x.id!==n.id);store.set("urantia.notes",state.notes);renderNotes()}};
+    box.appendChild(d);
+  });
+}
+function resetNoteForm(){editingId=null;$("noteText").value="";$("btnNote").textContent="Salvar nota";$("btnCancel").hidden=true}
+
+$("btnSave").onclick=savePos;
+$("btnOpen").onclick=()=>{openTab()};
+$("btnContinue").onclick=()=>{const p=state.pos;sel.value=p.paper;$("ref").value=p.ref||"";window.open(url(p.paper),"_blank","noopener")};
+$("btnEmbed").onclick=()=>{
+  $("embedBox").innerHTML='<iframe title="Livro de Urântia" src="'+esc(url(sel.value))+'"></iframe>';
+  $("embedNote").hidden=false;
+};
+$("btnTpl").onclick=()=>{const v=$("tpl").value.trim();if(!v.includes("{n}")){alert("O endereço precisa conter {n}.");return}state.tpl=v;store.set("urantia.tpl",v);alert("Endereço salvo.")};
+$("btnNote").onclick=()=>{
+  const text=$("noteText").value.trim();if(!text){alert("Escreva a nota antes de salvar.");return}
+  const ref=$("noteRef").value.trim();
+  if(editingId){const n=state.notes.find(x=>x.id===editingId);if(n){n.ref=ref;n.text=text;n.at=Date.now()}}
+  else state.notes.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),ref,text,at:Date.now()});
+  store.set("urantia.notes",state.notes);resetNoteForm();renderNotes();
+};
+$("btnCancel").onclick=resetNoteForm;
+$("search").oninput=renderNotes;
+$("btnExport").onclick=()=>{
+  const blob=new Blob([JSON.stringify({pos:state.pos,notes:state.notes},null,2)],{type:"application/json"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="urantia-backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+$("btnImport").onclick=()=>$("file").click();
+$("file").onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  const r=new FileReader();
+  r.onload=()=>{try{
+    const d=JSON.parse(r.result);
+    if(Array.isArray(d.notes)){const ids=new Set(state.notes.map(n=>n.id));d.notes.forEach(n=>{if(n&&n.id&&!ids.has(n.id))state.notes.push(n)});store.set("urantia.notes",state.notes)}
+    if(d.pos&&(!state.pos||d.pos.at>state.pos.at)){state.pos=d.pos;store.set("urantia.pos",d.pos)}
+    renderResume();renderNotes();alert("Backup importado.");
+  }catch(err){alert("Arquivo inválido.")}};
+  r.readAsText(f);e.target.value="";
+};
+
+$("tpl").value=state.tpl;
+if(state.pos){sel.value=state.pos.paper;$("ref").value=state.pos.ref||""}
+renderResume();renderNotes();
+</script>
+</body>
+</html>
